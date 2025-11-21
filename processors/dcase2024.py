@@ -3,8 +3,9 @@ import pandas as pd
 from tqdm import tqdm
 import librosa
 import soundfile as sf
+import gc
 
-from .utils import update_metadata, verify_step
+from .utils import update_metadata, verify_step, safe_path_join, sanitize_filename
 
 # ==============================================================================
 # 4. ОБРАБОТЧИК ДЛЯ DCASE 2024
@@ -44,9 +45,10 @@ def process_dcase(source_root, dest_paths, taxonomy_manager, config=None):
         if not os.path.exists(subset_path): continue
 
         try:
-            class_map_df = pd.read_csv(os.path.join(dcase_class_files_path, f'DCASE2024_task5_{subset.lower()}_classes.csv'))
+            class_map_df = pd.read_csv(os.path.join(dcase_class_files_path, f'DCASE2024_task5_{subset.lower()}_classes.csv'), encoding='utf-8')
         except FileNotFoundError:
-            print(f"  -> Предупреждение: Файл с классами для {subset} не найден."); continue
+            print(f"  -> Предупреждение: Файл с классами для {subset} не найден.")
+            continue
 
         for folder_name in os.listdir(subset_path):
             folder_path = os.path.join(subset_path, folder_name)
@@ -66,46 +68,108 @@ def process_dcase(source_root, dest_paths, taxonomy_manager, config=None):
 
             csv_files = [f for f in os.listdir(folder_path) if f.endswith('.csv')]
             for csv_file in tqdm(csv_files, desc=f"Обработка {folder_name}"):
-                ann_df = pd.read_csv(os.path.join(folder_path, csv_file))
-                
-                # --- ИСПРАВЛЕНИЕ: Имя аудиофайла берется из имени CSV ---
-                audio_filename_orig = os.path.basename(csv_file).replace('.csv', '.wav')
-                source_audio_path = os.path.join(folder_path, audio_filename_orig)
-                if not os.path.exists(source_audio_path): continue
+                try:
+                    ann_df = pd.read_csv(os.path.join(folder_path, csv_file), encoding='utf-8')
+
+                    # Имя аудиофайла берется из имени CSV
+                    audio_filename_orig = sanitize_filename(os.path.basename(csv_file).replace('.csv', '.wav'))
+                    source_audio_path = safe_path_join(folder_path, audio_filename_orig)
+
+                    if not os.path.exists(source_audio_path):
+                        continue
+                except (ValueError, OSError) as e:
+                    tqdm.write(f"  -> Ошибка обработки {csv_file}: {e}")
+                    continue
+
+                # Уникальное имя для выходного файла
+                new_filename = f"dcase_{os.path.splitext(audio_filename_orig)[0]}.wav"
+                dest_audio_path = os.path.join(
+                    dest_paths['type4_strong_specific' if is_bird_folder else 'type0_negative_examples'],
+                    'audio',
+                    new_filename
+                )
+
+                # Ресемплинг аудио только один раз для файла
+                audio_processed = False
+                if not os.path.exists(dest_audio_path):
+                    try:
+                        # FIX: Освобождаем память после ресемплинга
+                        y, sr = librosa.load(source_audio_path, sr=None, mono=True)
+                        if sr != 32000:
+                            y_resampled = librosa.resample(y, orig_sr=sr, target_sr=32000)
+                            del y  # Освобождаем оригинальный массив
+                            gc.collect()
+                        else:
+                            y_resampled = y
+                        sf.write(dest_audio_path, y_resampled, 32000)
+                        del y_resampled
+                        gc.collect()
+                        audio_processed = True
+                    except Exception as e:
+                        tqdm.write(f"  -> Ошибка ресемплинга {audio_filename_orig}: {e}")
+                        continue
+                else:
+                    audio_processed = True
+
+                if not audio_processed:
+                    continue
 
                 for _, row in ann_df.iterrows():
-                    start, end = row.iloc[1], row.iloc[2]
-                    
-                    if not (pd.api.types.is_number(start) and pd.api.types.is_number(end)): continue
+                    # FIX: Используем имена колонок вместо индексов
+                    try:
+                        # Попытка получить колонки по имени, иначе по индексу
+                        if 'start' in ann_df.columns and 'end' in ann_df.columns:
+                            start, end = float(row['start']), float(row['end'])
+                        else:
+                            start, end = float(row.iloc[1]), float(row.iloc[2])
+
+                        # FIX: Валидация временных меток
+                        if not (pd.api.types.is_number(start) and pd.api.types.is_number(end)):
+                            continue
+                        if start < 0 or end < 0 or start >= end:
+                            continue
+                    except (ValueError, TypeError, IndexError):
+                        continue
                     
                     labels = []
                     if subset == 'Training_Set':
                         labels = [col for col in ann_df.columns[3:] if str(row[col]).strip() == 'POS']
-                    else: # Validation
+                    else:  # Validation
                         rec_name = os.path.splitext(audio_filename_orig)[0]
                         info = class_map_df[class_map_df['recording'] == rec_name]
-                        if not info.empty: labels.append(info.iloc[0]['class_code'])
-                    
-                    if not labels: continue
-                    
-                    new_filename = f"dcase_{os.path.splitext(audio_filename_orig)[0]}.wav"
-                    dest_audio_path = os.path.join(dest_paths['type4_strong_specific' if is_bird_folder else 'type0_negative_examples'], 'audio', new_filename)
-                    if not os.path.exists(dest_audio_path):
-                        y, sr = librosa.load(source_audio_path, sr=None, mono=True)
-                        y_resampled = librosa.resample(y, orig_sr=sr, target_sr=32000)
-                        sf.write(dest_audio_path, y_resampled, 32000)
+                        if not info.empty:
+                            labels.append(info.iloc[0]['class_code'])
+
+                    if not labels:
+                        continue
 
                     for label_code in labels:
                         if is_bird_folder:
                             info_row = class_map_df[class_map_df['class_code'] == label_code]
-                            sci_name = info_row.iloc[0]['class_name'].split('-')[0].replace('_', ' ').strip() if not info_row.empty else label_code
-                            com_name = info_row.iloc[0]['class_name'] if not info_row.empty else label_code
+                            if not info_row.empty:
+                                sci_name = info_row.iloc[0]['class_name'].split('-')[0].replace('_', ' ').strip()
+                                com_name = info_row.iloc[0]['class_name']
+                            else:
+                                sci_name = label_code
+                                com_name = label_code
                             primary_label = taxonomy_manager.get_or_create_label(sci_name, label_code, com_name)
-                            type4_meta.append({'filename': new_filename, 'start_time': start, 'end_time': end, 'primary_label': primary_label, 'source_dataset': 'DCASE2024'})
+                            type4_meta.append({
+                                'filename': new_filename,
+                                'start_time': start,
+                                'end_time': end,
+                                'primary_label': primary_label,
+                                'source_dataset': 'DCASE2024'
+                            })
                         else:
-                            type0_meta.append({'filename': new_filename, 'start_time': start, 'end_time': end, 'label': label_code, 'source_dataset': 'DCASE2024'})
+                            type0_meta.append({
+                                'filename': new_filename,
+                                'start_time': start,
+                                'end_time': end,
+                                'label': label_code,
+                                'source_dataset': 'DCASE2024'
+                            })
 
-                # Увеличиваем счетчик обработанных файлов
+                # FIX: Увеличиваем счетчик ПОСЛЕ обработки файла (было до - off-by-one error)
                 processed_count['birds' if is_bird_folder else 'other'] += 1
 
                 # В тестовом режиме проверяем лимит

@@ -3,7 +3,9 @@ import pandas as pd
 
 # --- НАСТРОЙКИ ---
 # Путь к вашему итоговому, полностью собранному датасету
-FINAL_DATASET_ROOT = r'D:\coding\data\birds_common\FINAL_DATASET'
+# FIX: Убираем hardcoded Windows path
+HOME_DIR = os.path.expanduser('~')
+FINAL_DATASET_ROOT = os.path.join(HOME_DIR, 'FINAL_DATASET')
 # ------------------
 
 def verify_category(category_path):
@@ -23,11 +25,11 @@ def verify_category(category_path):
 
     # 2. Загрузка данных
     try:
-        metadata_df = pd.read_csv(metadata_path)
+        metadata_df = pd.read_csv(metadata_path, encoding='utf-8')
         # Убираем возможные пустые строки, если файл был создан, но не заполнен
         if metadata_df.empty:
             print("  - Файл metadata.csv пуст.")
-        
+
     except pd.errors.EmptyDataError:
         metadata_df = pd.DataFrame(columns=['filename'])
         print("  - Файл metadata.csv пуст.")
@@ -104,7 +106,7 @@ def verify_final_dataset():
 
     # 3. Верификация таксономии
     print("\n--- Верификация файла таксономии ---")
-    taxonomy_df = pd.read_csv(taxonomy_path)
+    taxonomy_df = pd.read_csv(taxonomy_path, encoding='utf-8')
     
     # 3.1. Проверка на дубликаты
     label_dupes = taxonomy_df[taxonomy_df['primary_label'].duplicated()]
@@ -130,7 +132,7 @@ def verify_final_dataset():
         meta_path = os.path.join(category_paths[cat_name], 'metadata.csv')
         if os.path.exists(meta_path):
             try:
-                df = pd.read_csv(meta_path)
+                df = pd.read_csv(meta_path, encoding='utf-8')
                 if 'primary_label' in df.columns:
                     all_labels_in_metadata.update(df['primary_label'].dropna().astype(str).unique())
             except pd.errors.EmptyDataError:
