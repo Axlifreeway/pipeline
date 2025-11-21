@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Аудио - Bird Dataset Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>🎵 Прослушивание аудио примеров</h2>
+    <p class="subtitle">{{ samples|length }} случайных примеров из разных категорий</p>
+</div>
+
+<div class="audio-grid">
+    {% for sample in samples %}
+    <div class="audio-card">
+        <div class="audio-header">
+            <h3>{{ sample.category }}</h3>
+            {% if sample.primary_label %}
+            <span class="audio-label">🐦 {{ sample.primary_label }}</span>
+            {% endif %}
+        </div>
+
+        <div class="audio-info">
+            <div class="info-item">
+                <span class="info-label">Файл:</span>
+                <span class="info-value"><code>{{ sample.filename }}</code></span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Длительность:</span>
+                <span class="info-value">{{ "%.2f"|format(sample.duration_total) }} сек</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">SNR:</span>
+                <span class="info-value {% if sample.snr_db < 10 %}danger{% elif sample.snr_db > 20 %}success{% endif %}">
+                    {{ "%.1f"|format(sample.snr_db) }} dB
+                </span>
+            </div>
+            {% if sample.source_dataset %}
+            <div class="info-item">
+                <span class="info-label">Источник:</span>
+                <span class="info-value">{{ sample.source_dataset }}</span>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="audio-player-wrapper">
+            <audio controls preload="none">
+                <source src="{{ url_for('audio_file', filename=sample.audio_url) }}" type="audio/mpeg">
+                Ваш браузер не поддерживает аудио плеер.
+            </audio>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if samples|length == 0 %}
+<div class="no-data">
+    <p>⚠️ Нет доступных аудио примеров</p>
+</div>
+{% endif %}
+{% endblock %}

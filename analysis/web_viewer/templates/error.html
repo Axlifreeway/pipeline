@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Ошибка - Bird Dataset Analysis{% endblock %}
+
+{% block content %}
+<div class="error-page">
+    <div class="error-icon">⚠️</div>
+    <h2>Ошибка</h2>
+    <p class="error-message">{{ message }}</p>
+    <div class="error-actions">
+        <a href="{{ url_for('index') }}" class="btn btn-primary">← Вернуться на главную</a>
+        <a href="{{ url_for('about') }}" class="btn btn-secondary">О системе</a>
+    </div>
+</div>
+{% endblock %}

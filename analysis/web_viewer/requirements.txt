@@ -1,0 +1,7 @@
+# Зависимости для веб-сервера Bird Audio Dataset Viewer
+
+Flask>=2.3.0
+pandas>=2.0.0
+
+# Опционально для production
+gunicorn>=21.2.0  # Production WSGI server

@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block title %}Главная - Bird Dataset Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>📊 Обзор статистик датасета</h2>
+    <p class="subtitle">Комплексный анализ аудио датасета</p>
+</div>
+
+<div class="dataset-info">
+    <h3>⚙️ Конфигурация анализа</h3>
+    <div class="info-grid">
+        <div class="info-box">
+            <h4>📁 Объём данных</h4>
+            <p><strong>Всего файлов:</strong> {{ "{:,}".format(stats.duration.count) }}</p>
+            <p><strong>Уникальных видов:</strong> {{ "{:,}".format(stats.classes.unique_classes) if stats.classes else 'N/A' }}</p>
+            <p><strong>Стран записи:</strong> {{ "{:,}".format(stats.countries.total_unique) if stats.countries else 'N/A' }}</p>
+        </div>
+
+        <div class="info-box">
+            <h4>🎵 Аудио параметры</h4>
+            <p><strong>Целевая частота:</strong> 32,000 Hz</p>
+            <p><strong>Mel-фильтров:</strong> 128</p>
+            <p><strong>FFT размер:</strong> 2,048</p>
+        </div>
+
+        <div class="info-box">
+            <h4>🔊 Частотный диапазон</h4>
+            <p><strong>Мин. частота:</strong> 500 Hz</p>
+            <p><strong>Макс. частота:</strong> 16,000 Hz</p>
+            <p><strong>Hop length:</strong> 512</p>
+        </div>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <!-- Duration Stats -->
+    <div class="stat-card">
+        <div class="stat-header">
+            <h3>⏱️ Длительность</h3>
+        </div>
+        <div class="stat-body">
+            <div class="stat-item">
+                <span class="stat-label">Среднее:</span>
+                <span class="stat-value">{{ "%.2f"|format(stats.duration.mean) }} сек</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Медиана:</span>
+                <span class="stat-value">{{ "%.2f"|format(stats.duration.median) }} сек</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Диапазон:</span>
+                <span class="stat-value">{{ "%.2f"|format(stats.duration.min) }} - {{ "%.2f"|format(stats.duration.max) }} сек</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Всего файлов:</span>
+                <span class="stat-value highlight">{{ "{:,}".format(stats.duration.count) }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sample Rate Stats -->
+    <div class="stat-card">
+        <div class="stat-header">
+            <h3>🎵 Частота дискретизации</h3>
+        </div>
+        <div class="stat-body">
+            <div class="stat-item">
+                <span class="stat-label">Наиболее частая:</span>
+                <span class="stat-value">{{ "{:,}".format(stats.sample_rate.most_common) }} Hz</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Уникальных частот:</span>
+                <span class="stat-value">{{ stats.sample_rate.unique_rates }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Требуют ресемплинга:</span>
+                <span class="stat-value warning">{{ "{:,}".format(stats.sample_rate.needs_resampling) }} файлов</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- SNR Stats -->
+    <div class="stat-card">
+        <div class="stat-header">
+            <h3>📡 Качество (SNR)</h3>
+        </div>
+        <div class="stat-body">
+            <div class="stat-item">
+                <span class="stat-label">Среднее SNR:</span>
+                <span class="stat-value">{{ "%.2f"|format(stats.snr.mean) }} dB</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Медиана:</span>
+                <span class="stat-value">{{ "%.2f"|format(stats.snr.median) }} dB</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Низкое качество:</span>
+                <span class="stat-value danger">{{ "{:,}".format(stats.snr.low_snr_count) }} ({{ "%.1f"|format(stats.snr.low_snr_ratio * 100) }}%)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Clipping Stats -->
+    <div class="stat-card">
+        <div class="stat-header">
+            <h3>⚠️ Клиппинг</h3>
+        </div>
+        <div class="stat-body">
+            <div class="stat-item">
+                <span class="stat-label">Средняя доля:</span>
+                <span class="stat-value">{{ "%.4f"|format(stats.clipping.mean_ratio * 100) }}%</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Макс. клиппинг:</span>
+                <span class="stat-value">{{ "%.2f"|format(stats.clipping.max_ratio * 100) }}%</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Файлов с клиппингом:</span>
+                <span class="stat-value {% if stats.clipping.clipped_files > 0 %}warning{% endif %}">
+                    {{ "{:,}".format(stats.clipping.clipped_files) }} ({{ "%.1f"|format(stats.clipping.clipped_ratio * 100) }}%)
+                </span>
+            </div>
+        </div>
+    </div>
+
+    {% if stats.classes %}
+    <!-- Class Stats -->
+    <div class="stat-card">
+        <div class="stat-header">
+            <h3>🐦 Классы (виды)</h3>
+        </div>
+        <div class="stat-body">
+            <div class="stat-item">
+                <span class="stat-label">Уникальных видов:</span>
+                <span class="stat-value highlight">{{ "{:,}".format(stats.classes.unique_classes) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Среднее примеров/вид:</span>
+                <span class="stat-value">{{ "%.1f"|format(stats.classes.mean_samples_per_class) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Медиана:</span>
+                <span class="stat-value">{{ "%.0f"|format(stats.classes.median_samples_per_class) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Редких видов (&lt;10):</span>
+                <span class="stat-value warning">{{ "{:,}".format(stats.classes.rare_classes_count) }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Species -->
+    <div class="stat-card wide">
+        <div class="stat-header">
+            <h3>🏆 Топ-10 видов</h3>
+        </div>
+        <div class="stat-body">
+            <table class="top-species-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Вид</th>
+                        <th>Примеров</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for species, count in stats.classes.top_10_classes.items() %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td><code>{{ species }}</code></td>
+                        <td><strong>{{ "{:,}".format(count) }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Category Distribution -->
+    <div class="stat-card wide">
+        <div class="stat-header">
+            <h3>📁 Распределение по категориям</h3>
+        </div>
+        <div class="stat-body">
+            <table class="category-table">
+                <thead>
+                    <tr>
+                        <th>Категория</th>
+                        <th>Файлов</th>
+                        <th>Процент</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for category, count in stats.categories.items() %}
+                    <tr>
+                        <td><strong>{{ category }}</strong></td>
+                        <td>{{ "{:,}".format(count) }}</td>
+                        <td>{{ "%.1f"|format(count / stats.duration.count * 100) }}%</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="quick-links">
+    <h3>🔗 Быстрые ссылки</h3>
+    <div class="link-buttons">
+        <a href="{{ url_for('plots') }}" class="btn btn-primary">📊 Посмотреть графики</a>
+        <a href="{{ url_for('data_table') }}" class="btn btn-secondary">📋 Таблица данных</a>
+        <a href="{{ url_for('audio_player') }}" class="btn btn-success">🎵 Прослушать примеры</a>
+    </div>
+</div>
+{% endblock %}

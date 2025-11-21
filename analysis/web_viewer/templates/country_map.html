@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+
+{% block title %}Карта по странам - Bird Dataset Analysis{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+#map {
+    width: 100%;
+    height: 600px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.country-stats {
+    margin-top: 30px;
+}
+
+.country-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 15px;
+    margin-top: 20px;
+}
+
+.country-item {
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    border-left: 4px solid #4CAF50;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.country-item strong {
+    color: #2c3e50;
+    font-size: 1.1em;
+}
+
+.country-item .count {
+    color: #4CAF50;
+    font-size: 1.3em;
+    font-weight: bold;
+    float: right;
+}
+
+.source-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 0.75em;
+    font-weight: bold;
+    margin-right: 5px;
+    color: white;
+}
+
+.source-badge.xeno {
+    background-color: #FF9800;
+}
+
+.source-badge.birdclef {
+    background-color: #2196F3;
+}
+
+.source-stats {
+    font-size: 0.85em;
+    color: #666;
+    margin-top: 5px;
+}
+
+.map-info {
+    background: #e8f5e9;
+    padding: 15px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+.map-info h3 {
+    margin-top: 0;
+    color: #2e7d32;
+}
+
+.legend {
+    background: white;
+    padding: 10px;
+    border-radius: 5px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.legend-item {
+    margin: 5px 0;
+}
+
+.legend-color {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    margin-right: 8px;
+    vertical-align: middle;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>🌍 Распределение по странам</h2>
+    <p class="subtitle">Интерактивная карта и статистика</p>
+</div>
+
+<div class="map-info">
+    <h3>📊 Общая информация</h3>
+    <p>
+        <strong>Всего точек на карте:</strong> {{ total_points }}<br>
+        • <strong>🎯 GPS точки BirdCLEF:</strong> {{ gps_count }} точек с координатами (синие маркеры)<br>
+        • <strong>🌍 Центры стран Xeno-Canto:</strong> {{ xeno_count }} стран (цветные круги)<br>
+        • <strong>Всего уникальных стран:</strong> {{ all_country_stats|length if all_country_stats else 0 }}
+    </p>
+</div>
+
+<div class="map-container">
+    <h3>🗺️ Интерактивная карта мира</h3>
+    <p style="color: #718096; margin-bottom: 1rem;">
+        🎯 Синие точки = BirdCLEF (GPS координаты) | 🌍 Цветные круги = Xeno-Canto (центры стран, размер = кол-во записей)
+    </p>
+    <div id="map"></div>
+</div>
+
+<div class="country-stats">
+    <h3>📈 Топ-50 стран по количеству записей</h3>
+    <p style="color: #718096; margin-bottom: 1rem;">
+        <strong>Всего источников:</strong>
+        <span class="source-badge xeno">Xeno-Canto</span> {{ xeno_country_stats|length }} стран
+        <span class="source-badge birdclef">BirdCLEF</span> {{ clef_country_stats|length }} стран
+    </p>
+    <div class="country-grid">
+        {% set counter = namespace(value=0) %}
+        {% for country, count in all_country_stats.items() %}
+            {% if counter.value < 50 %}
+            <div class="country-item">
+                <strong>{{ country }}</strong>
+                <span class="count">{{ "{:,}".format(count) }}</span>
+                <div class="source-stats">
+                    {% if country in xeno_country_stats %}
+                    <span class="source-badge xeno">X-C</span> {{ "{:,}".format(xeno_country_stats[country]) }}
+                    {% endif %}
+                    {% if country in clef_country_stats %}
+                    <span class="source-badge birdclef">BC</span> {{ "{:,}".format(clef_country_stats[country]) }}
+                    {% endif %}
+                </div>
+            </div>
+            {% set counter.value = counter.value + 1 %}
+            {% endif %}
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// Инициализация карты
+const map = L.map('map').setView([0, 0], 2);
+
+// Добавляем тайлы OpenStreetMap
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors',
+    maxZoom: 18,
+}).addTo(map);
+
+// Данные точек из Flask
+const points = {{ map_points|tojson }};
+
+console.log(`Загружено ${points.length} точек`);
+
+// Цвета для категорий
+const categoryColors = {
+    '0_noise_unlabeled': '#9E9E9E',
+    '1_weak_verified': '#2196F3',
+    '2_weak_generic_labels': '#4CAF50',
+    '3_weak_specific_labels': '#FF9800',
+    '4_strong_labels': '#F44336',
+};
+
+// Добавляем маркеры на карту
+points.forEach(point => {
+    let marker;
+
+    if (point.has_gps) {
+        // GPS точка BirdCLEF - маленький синий маркер
+        marker = L.circleMarker([point.lat, point.lon], {
+            radius: 5,
+            fillColor: '#2196F3',
+            color: '#fff',
+            weight: 1,
+            opacity: 1,
+            fillOpacity: 0.8
+        }).addTo(map);
+
+        const popupContent = `
+            <strong>🎯 GPS точка BirdCLEF</strong><br>
+            <strong>Файл:</strong> ${point.filename}<br>
+            <strong>Страна:</strong> ${point.country || 'N/A'}<br>
+            <strong>Категория:</strong> ${point.category}<br>
+            <strong>SNR:</strong> ${point.snr_db.toFixed(1)} dB<br>
+            <strong>Координаты:</strong> ${point.lat.toFixed(4)}, ${point.lon.toFixed(4)}
+        `;
+        marker.bindPopup(popupContent);
+
+    } else {
+        // Центр страны Xeno-Canto - большой цветной круг
+        const radius = Math.min(Math.max(Math.sqrt(point.count || 1) * 3, 10), 40);
+        const color = categoryColors[point.category] || '#FF5722';
+
+        marker = L.circleMarker([point.lat, point.lon], {
+            radius: radius,
+            fillColor: color,
+            color: '#fff',
+            weight: 2,
+            opacity: 1,
+            fillOpacity: 0.6
+        }).addTo(map);
+
+        const popupContent = `
+            <strong>🌍 ${point.country} (Xeno-Canto)</strong><br>
+            <strong>Записей:</strong> ${point.count}<br>
+            <strong>Категория:</strong> ${point.category}<br>
+            <strong>SNR:</strong> ${point.snr_db.toFixed(1)} dB<br>
+            <em>Координаты центра страны (приблизительно)</em>
+        `;
+        marker.bindPopup(popupContent);
+    }
+});
+
+// Добавляем легенду категорий
+const categoryLegend = L.control({position: 'bottomright'});
+
+categoryLegend.onAdd = function(map) {
+    const div = L.DomUtil.create('div', 'legend');
+    div.innerHTML = '<h4>Категории</h4>';
+
+    const categories = [
+        ['0_noise_unlabeled', 'Шум/Неразмеченные'],
+        ['1_weak_verified', 'Слабая разметка (проверено)'],
+        ['2_weak_generic_labels', 'Слабая разметка (общая)'],
+        ['3_weak_specific_labels', 'Слабая разметка (специфичная)'],
+        ['4_strong_labels', 'Сильная разметка'],
+    ];
+
+    categories.forEach(([key, label]) => {
+        const color = categoryColors[key];
+        div.innerHTML += `
+            <div class="legend-item">
+                <span class="legend-color" style="background-color: ${color}"></span>
+                ${label}
+            </div>
+        `;
+    });
+
+    return div;
+};
+
+categoryLegend.addTo(map);
+
+// Добавляем легенду источников данных
+const sourceLegend = L.control({position: 'topright'});
+
+sourceLegend.onAdd = function(map) {
+    const div = L.DomUtil.create('div', 'legend');
+    div.innerHTML = '<h4>Источники данных</h4>';
+    div.innerHTML += `
+        <div class="legend-item">
+            <span class="legend-color" style="background-color: #2196F3; border: 2px solid #fff;"></span>
+            <strong>BirdCLEF</strong> - GPS точки ({{ gps_count }})
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background-color: #4CAF50; border: 2px solid #fff; width: 30px; height: 30px;"></span>
+            <strong>Xeno-Canto</strong> - центры стран ({{ xeno_count }})
+        </div>
+        <div style="margin-top: 10px; font-size: 0.85em; color: #666;">
+            Размер круга Xeno-Canto = количество записей
+        </div>
+    `;
+
+    return div;
+};
+
+sourceLegend.addTo(map);
+
+// Автоматическое масштабирование к точкам
+if (points.length > 0) {
+    const bounds = L.latLngBounds(points.map(p => [p.lat, p.lon]));
+    map.fitBounds(bounds, {padding: [50, 50]});
+}
+</script>
+{% endblock %}

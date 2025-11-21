@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}О системе - Bird Dataset Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>ℹ️ О системе анализа</h2>
+</div>
+
+<div class="about-content">
+
+    <section class="about-section">
+        <h3>⚙️ Конфигурация</h3>
+        <table class="info-table">
+            <tr>
+                <td><strong>Размер выборки:</strong></td>
+                <td>{{ "{:,}".format(info.sample_size) }} файлов</td>
+            </tr>
+            <tr>
+                <td><strong>Целевая частота:</strong></td>
+                <td>{{ "{:,}".format(info.target_sr) }} Hz</td>
+            </tr>
+            <tr>
+                <td><strong>Mel-фильтров:</strong></td>
+                <td>{{ config.MEL_SPEC_PARAMS.n_mels }}</td>
+            </tr>
+            <tr>
+                <td><strong>FFT размер:</strong></td>
+                <td>{{ config.MEL_SPEC_PARAMS.n_fft }}</td>
+            </tr>
+            <tr>
+                <td><strong>Частотный диапазон:</strong></td>
+                <td>{{ config.MEL_SPEC_PARAMS.fmin }} - {{ config.MEL_SPEC_PARAMS.fmax }} Hz</td>
+            </tr>
+        </table>
+    </section>
+
+    <section class="about-section">
+        <h3>✅ Статус данных</h3>
+        <table class="info-table">
+            <tr>
+                <td><strong>Статистики:</strong></td>
+                <td>{% if info.stats_available %}<span class="status-ok">✓ Доступны</span>{% else %}<span class="status-error">✗ Отсутствуют</span>{% endif %}</td>
+            </tr>
+            <tr>
+                <td><strong>Полные данные:</strong></td>
+                <td>{% if info.data_available %}<span class="status-ok">✓ Доступны</span>{% else %}<span class="status-error">✗ Отсутствуют</span>{% endif %}</td>
+            </tr>
+            <tr>
+                <td><strong>Графики:</strong></td>
+                <td>{% if info.plots_available %}<span class="status-ok">✓ Доступны</span>{% else %}<span class="status-error">✗ Отсутствуют</span>{% endif %}</td>
+            </tr>
+        </table>
+    </section>
+
+    <section class="about-section">
+        <h3>🏆 Методы (Winning Solutions)</h3>
+        <ul class="method-list">
+            <li>✅ Mel-спектрограммы (стандарт BirdCLEF)</li>
+            <li>✅ Ресемплинг в 32 kHz</li>
+            <li>✅ SNR (Signal-to-Noise Ratio) analysis</li>
+            <li>✅ Peak normalization</li>
+            <li>✅ Silence removal</li>
+            <li>✅ Clipping detection</li>
+            <li>✅ Стратифицированная выборка</li>
+            <li>✅ Long-tail distribution анализ</li>
+        </ul>
+    </section>
+
+    <section class="about-section">
+        <h3>📚 Источники данных</h3>
+        <ul class="source-list">
+            <li><strong>BirdCLEF</strong> (2021-2025) - соревнования Kaggle</li>
+            <li><strong>FSD50K</strong> - Freesound Dataset 50K</li>
+            <li><strong>DCASE 2024</strong> - Task 5 (Few-shot Bioacoustic)</li>
+            <li><strong>Xeno-Canto</strong> - Community recordings</li>
+        </ul>
+    </section>
+
+    <section class="about-section">
+        <h3>📖 Документация</h3>
+        <p>Полная документация доступна в файле <code>README.md</code> в директории <code>analysis/</code></p>
+        <p>Для вопросов и поддержки обращайтесь к README и исходному коду.</p>
+    </section>
+
+    <section class="about-section">
+        <h3>🛠️ Технологии</h3>
+        <ul class="tech-list">
+            <li>Python 3.8+</li>
+            <li>librosa (аудио обработка)</li>
+            <li>pandas (анализ данных)</li>
+            <li>matplotlib / seaborn (визуализация)</li>
+            <li>Flask (веб-сервер)</li>
+        </ul>
+    </section>
+</div>
+{% endblock %}

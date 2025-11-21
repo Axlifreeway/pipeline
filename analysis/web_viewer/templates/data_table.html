@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+
+{% block title %}Данные - Bird Dataset Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>📋 Интерактивная таблица данных</h2>
+    <p class="subtitle">{{ "{:,}".format(total_records) }} записей</p>
+</div>
+
+<div class="filters-panel">
+    <h3>🔍 Фильтры</h3>
+    <form id="filter-form">
+        <div class="filter-row">
+            <div class="filter-item">
+                <label for="category-filter">Категория:</label>
+                <select id="category-filter" name="category">
+                    <option value="">Все</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat }}">{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-item">
+                <label for="source-filter">Источник:</label>
+                <select id="source-filter" name="source_dataset">
+                    <option value="">Все</option>
+                    {% for src in sources %}
+                    <option value="{{ src }}">{{ src }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-item">
+                <label for="min-snr">Мин. SNR (dB):</label>
+                <input type="number" id="min-snr" name="min_snr" step="0.1" placeholder="0">
+            </div>
+
+            <div class="filter-item">
+                <label for="max-snr">Макс. SNR (dB):</label>
+                <input type="number" id="max-snr" name="max_snr" step="0.1" placeholder="100">
+            </div>
+
+            <div class="filter-item">
+                <button type="submit" class="btn btn-primary">Применить</button>
+                <button type="button" id="reset-filters" class="btn btn-secondary">Сбросить</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<div id="table-info" class="table-info"></div>
+
+<div class="table-container">
+    <table id="data-table" class="data-table">
+        <thead>
+            <tr id="table-headers"></tr>
+        </thead>
+        <tbody id="table-body">
+            <tr><td colspan="100%" class="loading">Загрузка данных...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="pagination" id="pagination"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentPage = 1;
+const perPage = 50;
+
+async function loadData(page = 1) {
+    const formData = new FormData(document.getElementById('filter-form'));
+    const params = new URLSearchParams(formData);
+    params.append('page', page);
+    params.append('per_page', perPage);
+
+    try {
+        const response = await fetch(`/api/data?${params}`);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const result = await response.json();
+
+        if (!result || result.error) {
+            throw new Error(result?.error || 'Неизвестная ошибка');
+        }
+
+        displayData(result);
+        currentPage = page;
+    } catch (error) {
+        console.error('Error loading data:', error);
+        document.getElementById('table-body').innerHTML =
+            '<tr><td colspan="100%" class="error">Ошибка загрузки данных: ' + error.message + '</td></tr>';
+    }
+}
+
+function displayData(result) {
+    const { data, total, page, total_pages } = result;
+
+    // Обновляем информацию
+    document.getElementById('table-info').innerHTML =
+        `Показано ${(page-1)*perPage + 1}-${Math.min(page*perPage, total)} из ${total.toLocaleString()} записей`;
+
+    // Заголовки (только при первой загрузке)
+    if (data.length > 0 && document.getElementById('table-headers').children.length === 0) {
+        const headers = Object.keys(data[0]);
+        document.getElementById('table-headers').innerHTML =
+            headers.map(h => `<th>${h}</th>`).join('');
+    }
+
+    // Данные
+    const tbody = document.getElementById('table-body');
+    if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="100%" class="no-data">Нет данных</td></tr>';
+    } else {
+        tbody.innerHTML = data.map(row => {
+            const cells = Object.values(row).map(val => {
+                if (typeof val === 'number') {
+                    return `<td>${val.toFixed(2)}</td>`;
+                }
+                return `<td>${val || '-'}</td>`;
+            }).join('');
+            return `<tr>${cells}</tr>`;
+        }).join('');
+    }
+
+    // Пагинация
+    displayPagination(page, total_pages);
+}
+
+function displayPagination(currentPage, totalPages) {
+    const pagination = document.getElementById('pagination');
+    let html = '';
+
+    if (currentPage > 1) {
+        html += `<button onclick="loadData(${currentPage - 1})" class="btn btn-small">← Назад</button>`;
+    }
+
+    html += `<span class="page-info">Страница ${currentPage} из ${totalPages}</span>`;
+
+    if (currentPage < totalPages) {
+        html += `<button onclick="loadData(${currentPage + 1})" class="btn btn-small">Вперед →</button>`;
+    }
+
+    pagination.innerHTML = html;
+}
+
+// Event listeners
+document.getElementById('filter-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadData(1);
+});
+
+document.getElementById('reset-filters').addEventListener('click', () => {
+    document.getElementById('filter-form').reset();
+    loadData(1);
+});
+
+// Загрузка при старте
+loadData(1);
+</script>
+{% endblock %}

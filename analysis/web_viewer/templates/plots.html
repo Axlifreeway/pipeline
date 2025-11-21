@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Графики - Bird Dataset Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>📊 Визуализации результатов анализа</h2>
+    <p class="subtitle">{{ plots|length }} графиков высокого разрешения</p>
+</div>
+
+<div class="plots-grid">
+    {% for plot in plots %}
+    <div class="plot-card">
+        <div class="plot-header">
+            <h3>{{ plot.replace('_', ' ').replace('.png', '').title() }}</h3>
+        </div>
+        <div class="plot-image">
+            <img src="{{ url_for('plot_image', filename=plot) }}" alt="{{ plot }}" loading="lazy">
+        </div>
+        <div class="plot-footer">
+            <a href="{{ url_for('plot_image', filename=plot) }}" download="{{ plot }}" class="btn btn-small">💾 Скачать</a>
+            <a href="{{ url_for('plot_image', filename=plot) }}" target="_blank" class="btn btn-small btn-secondary">🔍 Открыть</a>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if plots|length == 0 %}
+<div class="no-data">
+    <p>⚠️ Графики не найдены</p>
+    <p>Запустите сначала: <code>python visualize_results.py</code></p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Bird Audio Dataset Analysis{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="navbar-brand">
+                <h1>🐦 Bird Audio Dataset Viewer</h1>
+            </div>
+            <ul class="navbar-menu">
+                <li><a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active"{% endif %}>Главная</a></li>
+                <li><a href="{{ url_for('plots') }}" {% if request.endpoint == 'plots' %}class="active"{% endif %}>Графики</a></li>
+                <li><a href="{{ url_for('data_table') }}" {% if request.endpoint == 'data_table' %}class="active"{% endif %}>Данные</a></li>
+                <li><a href="{{ url_for('audio_player') }}" {% if request.endpoint == 'audio_player' %}class="active"{% endif %}>Аудио</a></li>
+                <li><a href="{{ url_for('country_map') }}" {% if request.endpoint == 'country_map' %}class="active"{% endif %}>Карта</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+        <div class="container">
+            <p>Bird Audio Dataset Analysis System | 2025</p>
+        </div>
+    </footer>
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
