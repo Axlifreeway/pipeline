@@ -19,6 +19,7 @@
                 <li><a href="{{ url_for('data_table') }}" {% if request.endpoint == 'data_table' %}class="active"{% endif %}>Данные</a></li>
                 <li><a href="{{ url_for('audio_player') }}" {% if request.endpoint == 'audio_player' %}class="active"{% endif %}>Аудио</a></li>
                 <li><a href="{{ url_for('country_map') }}" {% if request.endpoint == 'country_map' %}class="active"{% endif %}>Карта</a></li>
+                <li><a href="{{ url_for('presentation') }}" {% if request.endpoint == 'presentation' %}class="active"{% endif %}>Презентация</a></li>
             </ul>
         </div>
     </nav>

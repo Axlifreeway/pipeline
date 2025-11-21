@@ -362,6 +362,19 @@ def api_country_data():
     })
 
 
+@app.route('/presentation')
+def presentation():
+    """Страница презентации для показа результатов работы."""
+    stats = load_statistics()
+
+    # Получаем список доступных графиков
+    plots = []
+    if os.path.exists(PLOTS_DIR):
+        plots = sorted([f for f in os.listdir(PLOTS_DIR) if f.endswith('.png')])
+
+    return render_template('presentation.html', stats=stats, plots=plots)
+
+
 if __name__ == '__main__':
     # Проверяем наличие данных
     if not os.path.exists(STATS_DIR):

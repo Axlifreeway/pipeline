@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Презентация: Работа над набором данных</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/presentation.css') }}">
+</head>
+<body>
+    <div class="presentation-container">
+        <!-- Slide 1: Title -->
+        <div class="slide active" data-slide="1">
+            <div class="slide-content title-slide">
+                <h1 class="main-title">Классификация птиц по биоакустическим сигналам</h1>
+                <h2 class="subtitle">Работа над набором данных</h2>
+                <p class="authors">Алёшкин Александр, Вологин Никита</p>
+            </div>
+        </div>
+
+        <!-- Slide 2: Data Sources -->
+        <div class="slide" data-slide="2">
+            <div class="slide-content">
+                <h2 class="slide-title">Источники данных</h2>
+                <div class="two-columns">
+                    <div class="column">
+                        <h3 class="column-header">Обработанные</h3>
+                        <ul class="data-list">
+                            <li>Xeno-canto</li>
+                            <li>BirdCLEF (2021-2025)</li>
+                            <li>DCASE 2024 Task: Few-Shot Bioacoustic Event Detection</li>
+                            <li>FSD50K Freesound Dataset 50k</li>
+                        </ul>
+                    </div>
+                    <div class="column">
+                        <h3 class="column-header">Необработанные</h3>
+                        <ul class="data-list">
+                            <li>AudioSet</li>
+                            <li>eBird</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 3: Dataset Composition -->
+        <div class="slide" data-slide="3">
+            <div class="slide-content">
+                <h2 class="slide-title">Состав собранного набора данных</h2>
+                <ul class="info-list">
+                    <li>4 поднабора данных, каждый со своими метаданными</li>
+                    <li><strong>taxonomy.csv</strong> (Список видов)
+                        <p class="description">Единый, дедуплицированный список всех уникальных видов птиц, встретившихся во всех исходных датасетах.</p>
+                        <p class="description">Центральный "словарь", который связывает уникальный primary_label с научным и общепринятым названием вида, гарантируя целостность и согласованность всех меток в датасете.</p>
+                    </li>
+                </ul>
+                {% if stats %}
+                <div class="stats-highlight">
+                    <div class="stat-box">
+                        <div class="stat-number">{{ "{:,}".format(stats.duration.count) }}</div>
+                        <div class="stat-label">Всего файлов</div>
+                    </div>
+                    {% if stats.classes %}
+                    <div class="stat-box">
+                        <div class="stat-number">{{ "{:,}".format(stats.classes.unique_classes) }}</div>
+                        <div class="stat-label">Уникальных видов</div>
+                    </div>
+                    {% endif %}
+                    {% if stats.countries %}
+                    <div class="stat-box">
+                        <div class="stat-number">{{ "{:,}".format(stats.countries.total_unique) }}</div>
+                        <div class="stat-label">Стран записи</div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Slide 4: Data Labeling Types -->
+        <div class="slide" data-slide="4">
+            <div class="slide-content">
+                <h2 class="slide-title">Виды разметки данных</h2>
+                <ul class="types-list">
+                    <li class="type-item type-0">
+                        <span class="type-badge">0 тип</span>
+                        <span class="type-desc">(отрицательные примеры) - примеры звучаний других животных, явлений</span>
+                    </li>
+                    <li class="type-item type-1">
+                        <span class="type-badge">1 тип</span>
+                        <span class="type-desc">(неразмеченные) - звукозаписи со звучанием птиц</span>
+                    </li>
+                    <li class="type-item type-2">
+                        <span class="type-badge">2 тип</span>
+                        <span class="type-desc">(слабая, общая) - известно, что на записи есть птица</span>
+                    </li>
+                    <li class="type-item type-3">
+                        <span class="type-badge">3 тип</span>
+                        <span class="type-desc">(слабая, видовая) - известно, что на записи есть птица определённого вида</span>
+                    </li>
+                    <li class="type-item type-4">
+                        <span class="type-badge">4 тип</span>
+                        <span class="type-desc">(сильная, видовая) - известны временные границы звучания птицы определённого вида</span>
+                    </li>
+                </ul>
+                {% if stats and stats.categories %}
+                <div class="category-stats">
+                    {% for category, count in stats.categories.items() %}
+                    <div class="category-bar">
+                        <span class="category-name">{{ category }}</span>
+                        <div class="bar-container">
+                            <div class="bar-fill" style="width: {{ (count / stats.duration.count * 100) }}%"></div>
+                        </div>
+                        <span class="category-count">{{ "{:,}".format(count) }} ({{ "%.1f"|format(count / stats.duration.count * 100) }}%)</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Slide 5: BirdCLEF Processing -->
+        <div class="slide" data-slide="5">
+            <div class="slide-content">
+                <h2 class="slide-title">Обработка BirdCLEF</h2>
+                <p class="task-desc"><strong>Задача:</strong> Извлечь полезные данные из пяти ежегодных соревнований, имеющих разную структуру, и распределить их по целевым категориям.</p>
+                <div class="work-section">
+                    <h3>Выполненная работа:</h3>
+                    <ul class="work-list">
+                        <li><strong>Категоризация по типу разметки:</strong>
+                            <ul>
+                                <li>Короткие аудиоклипы с видовыми метками → Категория 3</li>
+                                <li>Длинные записи-саундскейпы с точной временной разметкой (BirdCLEF 2021) → Категория 4</li>
+                                <li>Длинные записи без разметки (unlabeled_soundscapes из 2024) → Категория 1 (Self-Supervised Learning)</li>
+                            </ul>
+                        </li>
+                        <li><strong>Фильтрация классов:</strong> Данные из BirdCLEF 2025 разделены. Записи птиц → Категория 3, другие животные (амфибии, насекомые, млекопитающие) → Категория 0</li>
+                        <li><strong>Унификация таксономии:</strong> Создан центральный файл taxonomy.csv с каноническим primary_label на основе научного названия (SCI_NAME)</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 6: FSD50K Integration -->
+        <div class="slide" data-slide="6">
+            <div class="slide-content">
+                <h2 class="slide-title">Интеграция FSD50K</h2>
+                <p class="task-desc"><strong>Задача:</strong> Использовать этот большой датасет общих звуков, выделив из него релевантные для нас данные.</p>
+                <div class="work-section">
+                    <h3>Проделанная работа:</h3>
+                    <ul class="work-list">
+                        <li><strong>Семантическая фильтрация:</strong> Весь датасет (более 51,000 файлов) проанализирован. Записи с метками 'Bird', 'Bird_vocalization', 'Chirp_and_tweet' идентифицированы</li>
+                        <li><strong>Разделение на категории:</strong>
+                            <ul>
+                                <li>Отфильтрованные записи птиц → Категория 2 (слабая, без видовой детализации). Идеальны для предобучения модели на общих акустических признаках</li>
+                                <li>Все остальные записи (музыка, речь, техника и т.д.) → Категория 0 (негативные примеры)</li>
+                            </ul>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 7: DCASE 2024 Integration -->
+        <div class="slide" data-slide="7">
+            <div class="slide-content">
+                <h2 class="slide-title">Интеграция DCASE 2024 Task 5</h2>
+                <p class="task-desc"><strong>Задача:</strong> Адаптировать датасет с очень длинными записями и точной разметкой событий (StartTime-EndTime) к нашей общей структуре.</p>
+                <div class="work-section">
+                    <h3>Проделанная работа:</h3>
+                    <ul class="work-list">
+                        <li><strong>Трансформация данных:</strong> Длинные аудиофайлы скопированы и унифицированы (передискретизация в 32 кГц), разметка преобразована в единый формат (filename, start_time, end_time, primary_label)</li>
+                        <li><strong>Категоризация:</strong>
+                            <ul>
+                                <li>Записи птиц с "сильной" разметкой → Категория 4</li>
+                                <li>Записи других животных (гиены, сурикаты и т.д.) → Категория 0</li>
+                            </ul>
+                        </li>
+                        <li><strong>Обновление таксономии:</strong> Все новые виды птиц из DCASE автоматически добавлены в taxonomy.csv</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 8: Results (Graphs) -->
+        <div class="slide" data-slide="8">
+            <div class="slide-content">
+                <h2 class="slide-title">Результаты (Графики)</h2>
+                {% if plots and plots|length > 0 %}
+                <div class="plots-container">
+                    {% for plot in plots[:6] %}
+                    <div class="plot-item">
+                        <img src="{{ url_for('plot_image', filename=plot) }}" alt="{{ plot }}">
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="no-plots">
+                    <p>📊 Графики будут доступны после запуска анализа</p>
+                    <p class="hint">Запустите: <code>python run_analysis.py</code> в папке analysis/</p>
+                </div>
+                {% endif %}
+
+                {% if stats %}
+                <div class="key-metrics">
+                    <div class="metric">
+                        <span class="metric-label">Средняя длительность:</span>
+                        <span class="metric-value">{{ "%.2f"|format(stats.duration.mean) }} сек</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Среднее SNR:</span>
+                        <span class="metric-value">{{ "%.2f"|format(stats.snr.mean) }} dB</span>
+                    </div>
+                    {% if stats.sample_rate %}
+                    <div class="metric">
+                        <span class="metric-label">Требуют ресемплинга:</span>
+                        <span class="metric-value">{{ "{:,}".format(stats.sample_rate.needs_resampling) }} файлов</span>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Slide 9: Training Plan -->
+        <div class="slide" data-slide="9">
+            <div class="slide-content">
+                <h2 class="slide-title">План на обучение моделей</h2>
+                <div class="training-plan">
+                    <div class="plan-section">
+                        <h3 class="plan-header">1. Подготовление</h3>
+                        <ul>
+                            <li>1.1. Выделить поднабор из собранных данных для проведения экспериментов обучения</li>
+                            <li>1.2. Определить подходящие SSL методы</li>
+                            <li>1.3. Определить кандидатов на роль предобученной модели</li>
+                        </ul>
+                    </div>
+                    <div class="plan-section">
+                        <h3 class="plan-header">2. Обучение</h3>
+                        <ul>
+                            <li>2.1. <strong>SSL Pre-training</strong> (тип 1), восстановление данных</li>
+                            <li>2.2. <strong>Supervised Pre-training</strong> (типы 2, 0), отличить птицу от не птицы</li>
+                            <li>2.3. <strong>Metric Learning Fine-tuning</strong> (тип 3), классифицировать виды</li>
+                            <li>2.4. <strong>SED Fine-tuning</strong> (тип 4), предсказывать временные границы звука</li>
+                        </ul>
+                    </div>
+                    <div class="plan-section">
+                        <h3 class="plan-header">3. Финализация</h3>
+                        <ul>
+                            <li>Выбрать лучший вариант и обучить на всём наборе</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navigation Controls -->
+        <div class="nav-controls">
+            <button class="nav-btn prev-btn" onclick="previousSlide()">‹</button>
+            <div class="slide-indicator">
+                <span class="current-slide">1</span> / <span class="total-slides">9</span>
+            </div>
+            <button class="nav-btn next-btn" onclick="nextSlide()">›</button>
+        </div>
+
+        <!-- Exit Button -->
+        <a href="{{ url_for('index') }}" class="exit-btn" title="Выход из презентации">✕</a>
+    </div>
+
+    <script>
+        let currentSlide = 1;
+        const totalSlides = 9;
+
+        function showSlide(n) {
+            const slides = document.querySelectorAll('.slide');
+            if (n > totalSlides) currentSlide = 1;
+            if (n < 1) currentSlide = totalSlides;
+
+            slides.forEach(slide => slide.classList.remove('active'));
+            slides[currentSlide - 1].classList.add('active');
+
+            document.querySelector('.current-slide').textContent = currentSlide;
+
+            // Update button states
+            document.querySelector('.prev-btn').disabled = currentSlide === 1;
+            document.querySelector('.next-btn').disabled = currentSlide === totalSlides;
+        }
+
+        function nextSlide() {
+            currentSlide++;
+            showSlide(currentSlide);
+        }
+
+        function previousSlide() {
+            currentSlide--;
+            showSlide(currentSlide);
+        }
+
+        // Keyboard navigation
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === ' ') {
+                e.preventDefault();
+                if (currentSlide < totalSlides) nextSlide();
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                if (currentSlide > 1) previousSlide();
+            } else if (e.key === 'Escape') {
+                window.location.href = "{{ url_for('index') }}";
+            }
+        });
+
+        // Initialize
+        showSlide(currentSlide);
+    </script>
+</body>
+</html>
