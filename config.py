@@ -104,6 +104,10 @@ XENOCANTO_CONFIG = {
 # Целевая частота дискретизации (для ресемплинга в DCASE)
 TARGET_SAMPLE_RATE = 32000
 
+# FIX: Убираем магические числа - добавляем константу
+# Размер окна для soundscape segments (секунды)
+SOUNDSCAPE_WINDOW_SEC = 5
+
 # FSD50K - метки для определения птиц
 FSD50K_BIRD_LABELS = {
     'Bird',

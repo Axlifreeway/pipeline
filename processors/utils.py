@@ -103,6 +103,7 @@ class TaxonomyManager:
         self.df = None
         self._lock = Lock()  # Для thread-safety
         self._label_cache = set()  # Для O(1) lookup
+        self._pending_rows = []  # FIX: Буфер для новых строк (избегаем O(n²) concat)
         self.load()
 
     def load(self):
@@ -128,6 +129,12 @@ class TaxonomyManager:
     def save(self):
         """Сохраняет DataFrame таксономии в файл."""
         with self._lock:
+            # FIX: Добавляем накопленные строки одним concat (было: O(n²))
+            if self._pending_rows:
+                pending_df = pd.DataFrame(self._pending_rows)
+                self.df = pd.concat([self.df, pending_df], ignore_index=True)
+                self._pending_rows = []
+
             self.df.drop_duplicates(subset=['SCI_NAME'], keep='first', inplace=True)
             self.df.sort_values(by='primary_label', inplace=True)
             self.df.to_csv(self.path, index=False, encoding='utf-8')
@@ -169,18 +176,54 @@ class TaxonomyManager:
                 new_label = f"{base_label}_{counter}"
                 counter += 1
 
-            # Добавляем новую строку
+            # FIX: Добавляем в буфер вместо немедленного concat (было: O(n²))
             new_row = {'primary_label': new_label, 'SCI_NAME': sci_name_lower, 'PRIMARY_COM_NAME': com_name}
-            self.df = pd.concat([self.df, pd.DataFrame([new_row])], ignore_index=True)
+            self._pending_rows.append(new_row)
             self._label_cache.add(new_label)
 
             tqdm.write(f"  -> Добавлен новый вид в таксономию: {new_label} ({sci_name})")
             return new_label
 
-def setup_directories(root_path):
-    """Создает 5 категорий папок и общую папку для метаданных."""
+def check_disk_space(path, required_gb=100):
+    """
+    Проверяет доступное место на диске.
+
+    Args:
+        path: путь для проверки
+        required_gb: минимально требуемое место (GB)
+
+    Returns:
+        tuple: (bool: достаточно места, float: доступно GB)
+    """
+    import shutil as shutil_disk
+    try:
+        stat = shutil_disk.disk_usage(path)
+        available_gb = stat.free / (1024**3)
+        return available_gb >= required_gb, available_gb
+    except Exception as e:
+        tqdm.write(f"  -> Предупреждение: Не удалось проверить место на диске: {e}")
+        return True, 0  # Продолжаем, но с предупреждением
+
+def setup_directories(root_path, min_disk_space_gb=100):
+    """
+    Создает 5 категорий папок и общую папку для метаданных.
+
+    Args:
+        root_path: корневая папка для датасета
+        min_disk_space_gb: минимальное свободное место (GB)
+    """
     print("--- Создание структуры директорий ---")
-    
+
+    # FIX: Проверяем свободное место на диске перед началом
+    has_space, available_gb = check_disk_space(root_path, min_disk_space_gb)
+    if not has_space:
+        print(f"  ✗ ОШИБКА: Недостаточно места на диске!")
+        print(f"    Требуется: {min_disk_space_gb} GB")
+        print(f"    Доступно: {available_gb:.1f} GB")
+        raise IOError(f"Insufficient disk space: {available_gb:.1f} GB < {min_disk_space_gb} GB")
+    else:
+        print(f"  ✓ Доступно места на диске: {available_gb:.1f} GB")
+
     paths = {
         'root': root_path,
         'taxonomy': os.path.join(root_path, 'taxonomy.csv'),
@@ -190,17 +233,24 @@ def setup_directories(root_path):
         'type3_weak_specific': os.path.join(root_path, '3_weak_specific_labels'),
         'type4_strong_specific': os.path.join(root_path, '4_strong_specific_labels')
     }
-    
+
     for key, path in paths.items():
         if key not in ['root', 'taxonomy']:
             os.makedirs(os.path.join(path, 'audio'), exist_ok=True)
             print(f"  -> Создана/проверена папка: {os.path.basename(path)}")
-            
+
     print("Структура директорий готова.\n")
     return paths
 
-def verify_step(category_path, check_audio=True): # Добавили флаг check_audio
-    """Верификация шага: проверяет целостность данных в папке категории."""
+def verify_step(category_path, check_audio=False):  # FIX: По умолчанию False, т.к. везде используется False
+    """
+    Верификация шага: проверяет целостность данных в папке категории.
+
+    Args:
+        category_path: путь к папке категории
+        check_audio: проверять ли соответствие файлов на диске и в CSV (по умолчанию False,
+                    т.к. во время обработки файлы могут копироваться асинхронно)
+    """
     print(f"\n--- Верификация для '{os.path.basename(category_path)}' ---")
     
     audio_path = os.path.join(category_path, 'audio')
@@ -225,6 +275,18 @@ def verify_step(category_path, check_audio=True): # Добавили флаг ch
     
     print("  ✓ OK: Верификация CSV завершена.")
     return True
+
+def get_config():
+    """
+    Универсальная функция для импорта config.
+    Убирает дублирование кода в процессорах.
+    """
+    import sys
+    config_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if config_dir not in sys.path:
+        sys.path.insert(0, config_dir)
+    import config
+    return config
 
 def sanitize_csv_field(value):
     """

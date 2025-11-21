@@ -71,15 +71,19 @@ def process_fsd50k(source_root, dest_paths, taxonomy_manager, config=None):
                     # Это категория 2
                     dest_folder = os.path.join(dest_paths['type2_weak_generic'], 'audio')
 
-                    # Добавляем в таксономию, если есть новые общие классы
+                    # FIX: Собираем primary_labels из таксономии (было: labels терялись)
+                    primary_labels = []
                     for label in labels:
                         if "Bird" in label:
-                            taxonomy_manager.get_or_create_label(sci_name=label, com_name=label)
+                            primary_label = taxonomy_manager.get_or_create_label(sci_name=label, com_name=label)
+                            if primary_label:
+                                primary_labels.append(primary_label)
 
                     type2_meta.append({
                         'filename': new_filename,
                         'original_fname': fname_no_ext,
                         'labels': row['labels'],
+                        'primary_labels': ','.join(primary_labels) if primary_labels else None,
                         'source_dataset': f'FSD50K_{split}'
                     })
                 else:

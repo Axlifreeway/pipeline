@@ -143,7 +143,8 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
                     # FIX: Проверяем что seconds валидное число и не отрицательное
                     try:
                         seconds = float(label_row['seconds'])
-                        start_time = max(0.0, seconds - 5.0)  # Не допускаем отрицательных значений
+                        # FIX: Используем константу вместо магического числа 5
+                        start_time = max(0.0, seconds - config.SOUNDSCAPE_WINDOW_SEC)
                         end_time = seconds
                     except (ValueError, TypeError):
                         tqdm.write(f"  -> Некорректное значение seconds в {label_file}")
