@@ -3,7 +3,7 @@ import shutil
 import pandas as pd
 from tqdm import tqdm
 
-from .utils import update_metadata, verify_step
+from .utils import update_metadata, verify_step, safe_path_join, sanitize_filename
 
 # ==============================================================================
 # ОБРАБОТЧИК ДЛЯ XENO-CANTO
@@ -53,7 +53,7 @@ def process_xenocanto(source_root, dest_paths, taxonomy_manager, config=None):
 
     # Загружаем метаданные
     print("\n--- Загрузка метаданных Xeno-Canto ---")
-    df = pd.read_csv(metadata_path, low_memory=False)
+    df = pd.read_csv(metadata_path, low_memory=False, encoding='utf-8')
 
     # В тестовом режиме берем только часть
     if config.TEST_MODE:
@@ -63,7 +63,7 @@ def process_xenocanto(source_root, dest_paths, taxonomy_manager, config=None):
 
     # Загружаем таксономию (опционально, для дополнительной валидации)
     if os.path.exists(taxonomy_path):
-        taxonomy_df = pd.read_csv(taxonomy_path)
+        taxonomy_df = pd.read_csv(taxonomy_path, encoding='utf-8')
         print(f"  -> Загружена таксономия: {len(taxonomy_df)} видов")
     else:
         taxonomy_df = None
@@ -80,42 +80,59 @@ def process_xenocanto(source_root, dest_paths, taxonomy_manager, config=None):
     missing_files = 0
 
     for _, row in tqdm(df.iterrows(), total=len(df), desc="Обработка Xeno-Canto"):
-        # Определяем, является ли запись птицей
-        is_bird = str(row.get('grp', '')).lower() == 'birds'
+        try:
+            # Определяем, является ли запись птицей
+            is_bird = str(row.get('grp', '')).lower() == 'birds'
 
-        # Формируем имя файла
-        # Пробуем несколько вариантов, т.к. filename может быть в разных форматах
-        if pd.notna(row.get('filename')) and row['filename']:
-            original_filename = str(row['filename'])
-        elif pd.notna(row.get('file-name')) and row['file-name']:
-            original_filename = str(row['file-name'])
-        elif pd.notna(row.get('id')):
-            # Fallback: используем ID для формирования имени
-            original_filename = f"XC{row['id']}.mp3"
-        else:
-            continue  # Пропускаем, если нет информации о файле
+            # Формируем имя файла
+            # Пробуем несколько вариантов, т.к. filename может быть в разных форматах
+            original_filename = None
+            if pd.notna(row.get('filename')) and row['filename']:
+                original_filename = str(row['filename'])
+            elif pd.notna(row.get('file-name')) and row['file-name']:
+                original_filename = str(row['file-name'])
+            elif pd.notna(row.get('id')):
+                # Fallback: пробуем разные расширения
+                xc_id = row['id']
+                for ext in ['.mp3', '.wav', '.ogg', '.flac']:
+                    candidate = f"XC{xc_id}{ext}"
+                    if os.path.exists(os.path.join(audio_path, candidate)):
+                        original_filename = candidate
+                        break
 
-        source_filepath = os.path.join(audio_path, original_filename)
+            if not original_filename:
+                continue
 
-        # Проверяем существование файла
-        if not os.path.exists(source_filepath):
-            missing_files += 1
-            continue
+            # Безопасная обработка filename
+            safe_filename = sanitize_filename(original_filename)
+            source_filepath = safe_path_join(audio_path, safe_filename)
 
-        # Формируем научное название
-        gen = str(row.get('gen', '')).strip()
-        sp = str(row.get('sp', '')).strip()
+            # Проверяем существование файла
+            if not os.path.exists(source_filepath):
+                missing_files += 1
+                continue
 
-        if gen and sp and gen != 'nan' and sp != 'nan':
-            scientific_name = f"{gen} {sp}"
-        else:
+            # Формируем научное название с правильной проверкой NaN
+            gen = row.get('gen')
+            sp = row.get('sp')
+
             scientific_name = None
+            if pd.notna(gen) and pd.notna(sp) and gen and sp:
+                gen_str = str(gen).strip()
+                sp_str = str(sp).strip()
+                if gen_str and sp_str and gen_str.lower() not in ('nan', 'none', ''):
+                    scientific_name = f"{gen_str} {sp_str}"
 
-        # Английское название
-        common_name = str(row.get('en', '')) if pd.notna(row.get('en')) else None
+            # Английское название
+            common_name = None
+            if pd.notna(row.get('en')) and row.get('en'):
+                common_name = str(row['en']).strip()
 
-        # Новое имя файла с префиксом
-        new_filename = f"xc_{original_filename}"
+            # Новое имя файла с префиксом
+            new_filename = f"xc_{safe_filename}"
+        except (ValueError, OSError) as e:
+            tqdm.write(f"  -> Ошибка обработки записи ID={row.get('id', 'unknown')}: {e}")
+            continue
 
         if is_bird:
             # Тип 3: Слабые специфичные метки

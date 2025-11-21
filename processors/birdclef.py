@@ -3,7 +3,7 @@ import shutil
 import pandas as pd
 from tqdm import tqdm
 
-from .utils import update_metadata, verify_step
+from .utils import update_metadata, verify_step, safe_path_join, sanitize_filename
 
 # ==============================================================================
 # 2. ОБРАБОТЧИК ДЛЯ BIRDCLEF (ОБЪЕДИНЕННАЯ ВЕРСИЯ 2021-2025)
@@ -46,7 +46,7 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
 
     if os.path.exists(meta_path) and os.path.exists(audio_path):
         print(f"\n--- Обработка merged_train_audio (тип 3) ---")
-        df = pd.read_csv(meta_path, low_memory=False)
+        df = pd.read_csv(meta_path, low_memory=False, encoding='utf-8')
         df.drop_duplicates(subset=['filename'], inplace=True, keep='first')
 
         # В тестовом режиме берем только часть
@@ -56,17 +56,23 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
             df = df.head(limit)
 
         for _, row in tqdm(df.iterrows(), total=len(df), desc="Копирование train audio"):
-            filename = str(row['filename'])
-            original_filepath = os.path.join(audio_path, filename)
+            try:
+                # Безопасная обработка filename
+                filename = sanitize_filename(row['filename'])
+                original_filepath = safe_path_join(audio_path, filename)
 
-            if not os.path.exists(original_filepath):
+                if not os.path.exists(original_filepath):
+                    continue
+
+                # Новое имя файла с префиксом bc_
+                new_filename = f"bc_{filename}"
+
+                # Безопасное копирование в type3
+                dest_file = os.path.join(dest_paths['type3_weak_specific'], 'audio', new_filename)
+                shutil.copy2(original_filepath, dest_file)
+            except (ValueError, OSError) as e:
+                tqdm.write(f"  -> Ошибка обработки {row.get('filename', 'unknown')}: {e}")
                 continue
-
-            # Новое имя файла (уже содержит префикс года, например 2021_XC109605.ogg)
-            new_filename = f"bc_{filename}"
-
-            # Копируем в type3
-            shutil.copy2(original_filepath, os.path.join(dest_paths['type3_weak_specific'], 'audio', new_filename))
 
             # Получаем метку из таксономии
             label = taxonomy_manager.get_or_create_label(
@@ -104,44 +110,56 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
             label_files = label_files[:limit]
 
         for label_file in tqdm(label_files, desc="Копирование soundscapes"):
-            labels_df = pd.read_csv(os.path.join(soundscapes_labels_path, label_file))
+            try:
+                labels_df = pd.read_csv(os.path.join(soundscapes_labels_path, label_file), encoding='utf-8')
 
-            # Ищем соответствующий аудио файл
-            audio_basename = os.path.splitext(label_file)[0]  # Убираем .csv
+                # Ищем соответствующий аудио файл
+                audio_basename = os.path.splitext(label_file)[0]  # Убираем .csv
 
-            # Пробуем разные расширения
-            audio_file = None
-            for ext in ['.ogg', '.wav', '.mp3', '.flac']:
-                candidate = os.path.join(soundscapes_audio_path, audio_basename + ext)
-                if os.path.exists(candidate):
-                    audio_file = candidate
-                    break
+                # Пробуем разные расширения
+                audio_file = None
+                for ext in ['.ogg', '.wav', '.mp3', '.flac']:
+                    candidate = os.path.join(soundscapes_audio_path, audio_basename + ext)
+                    if os.path.exists(candidate):
+                        audio_file = candidate
+                        break
 
-            if not audio_file:
-                continue
-
-            # Копируем аудио
-            new_filename = f"bc_ss_{os.path.basename(audio_file)}"
-            dest_audio = os.path.join(dest_paths['type4_strong_specific'], 'audio', new_filename)
-            shutil.copy2(audio_file, dest_audio)
-
-            # Обрабатываем метки
-            for _, label_row in labels_df.iterrows():
-                if label_row.get('birds') == 'nocall':
+                if not audio_file:
                     continue
 
-                birds = str(label_row['birds']).split(' ')
-                start_time = float(label_row['seconds']) - 5
-                end_time = float(label_row['seconds'])
+                # Копируем аудио
+                safe_basename = sanitize_filename(os.path.basename(audio_file))
+                new_filename = f"bc_ss_{safe_basename}"
+                dest_audio = os.path.join(dest_paths['type4_strong_specific'], 'audio', new_filename)
+                shutil.copy2(audio_file, dest_audio)
 
-                for species_code in birds:
-                    type4_meta.append({
-                        'filename': new_filename,
-                        'start_time': start_time,
-                        'end_time': end_time,
-                        'primary_label': species_code,
-                        'source_dataset': 'BirdCLEF_soundscapes'
-                    })
+                # Обрабатываем метки
+                for _, label_row in labels_df.iterrows():
+                    if label_row.get('birds') == 'nocall':
+                        continue
+
+                    birds = str(label_row['birds']).split(' ')
+
+                    # FIX: Проверяем что seconds валидное число и не отрицательное
+                    try:
+                        seconds = float(label_row['seconds'])
+                        start_time = max(0.0, seconds - 5.0)  # Не допускаем отрицательных значений
+                        end_time = seconds
+                    except (ValueError, TypeError):
+                        tqdm.write(f"  -> Некорректное значение seconds в {label_file}")
+                        continue
+
+                    for species_code in birds:
+                        type4_meta.append({
+                            'filename': new_filename,
+                            'start_time': start_time,
+                            'end_time': end_time,
+                            'primary_label': species_code,
+                            'source_dataset': 'BirdCLEF_soundscapes'
+                        })
+            except Exception as e:
+                tqdm.write(f"  -> Ошибка обработки soundscape {label_file}: {e}")
+                continue
 
     # ============================================================================
     # 3. ОБРАБОТКА UNLABELED SOUNDSCAPES (ТИП 1 - БЕЗ РАЗМЕТКИ)
@@ -159,18 +177,28 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
             print(f"  -> ТЕСТОВЫЙ РЕЖИМ: Обрабатываем {limit} из {len(unlabeled_files)} файлов")
             unlabeled_files = unlabeled_files[:limit]
 
+        # Фильтруем только файлы (не директории)
+        unlabeled_files = [f for f in unlabeled_files if os.path.isfile(os.path.join(unlabeled_path, f))]
+
         for filename in tqdm(unlabeled_files, desc="Копирование unlabeled"):
-            source_file = os.path.join(unlabeled_path, filename)
-            if not os.path.isfile(source_file):
+            try:
+                safe_filename = sanitize_filename(filename)
+                source_file = safe_path_join(unlabeled_path, safe_filename)
+
+                if not os.path.exists(source_file):
+                    continue
+
+                new_filename = f"bc_unlabeled_{safe_filename}"
+                dest_file = os.path.join(dest_paths['type1_unlabeled'], 'audio', new_filename)
+                shutil.copy2(source_file, dest_file)
+
+                type1_meta.append({
+                    'filename': new_filename,
+                    'source_dataset': 'BirdCLEF_unlabeled'
+                })
+            except (ValueError, OSError) as e:
+                tqdm.write(f"  -> Ошибка обработки {filename}: {e}")
                 continue
-
-            new_filename = f"bc_unlabeled_{filename}"
-            shutil.copy2(source_file, os.path.join(dest_paths['type1_unlabeled'], 'audio', new_filename))
-
-            type1_meta.append({
-                'filename': new_filename,
-                'source_dataset': 'BirdCLEF_unlabeled'
-            })
 
     # ============================================================================
     # 4. ОБРАБОТКА OTHER CLASSES 2025 (ТИП 0 - НЕГАТИВНЫЕ ПРИМЕРЫ)
@@ -183,7 +211,7 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
 
         # Если есть метаданные, используем их
         if os.path.exists(other_meta_path):
-            other_df = pd.read_csv(other_meta_path)
+            other_df = pd.read_csv(other_meta_path, encoding='utf-8')
 
             # В тестовом режиме берем только часть
             if config.TEST_MODE:
@@ -192,14 +220,19 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
                 other_df = other_df.head(limit)
 
             for _, row in tqdm(other_df.iterrows(), total=len(other_df), desc="Копирование other classes"):
-                filename = str(row['filename'])
-                source_file = os.path.join(other_audio_path, filename)
+                try:
+                    safe_filename = sanitize_filename(row['filename'])
+                    source_file = safe_path_join(other_audio_path, safe_filename)
 
-                if not os.path.exists(source_file):
+                    if not os.path.exists(source_file):
+                        continue
+
+                    new_filename = f"bc_other_{safe_filename}"
+                    dest_file = os.path.join(dest_paths['type0_negative_examples'], 'audio', new_filename)
+                    shutil.copy2(source_file, dest_file)
+                except (ValueError, OSError) as e:
+                    tqdm.write(f"  -> Ошибка обработки {row.get('filename', 'unknown')}: {e}")
                     continue
-
-                new_filename = f"bc_other_{filename}"
-                shutil.copy2(source_file, os.path.join(dest_paths['type0_negative_examples'], 'audio', new_filename))
 
                 type0_meta.append({
                     'filename': new_filename,
@@ -216,19 +249,29 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
                 print(f"  -> ТЕСТОВЫЙ РЕЖИМ: Обрабатываем {limit} из {len(other_files)} файлов")
                 other_files = other_files[:limit]
 
+            # Фильтруем только файлы
+            other_files = [f for f in other_files if os.path.isfile(os.path.join(other_audio_path, f))]
+
             for filename in tqdm(other_files, desc="Копирование other classes"):
-                source_file = os.path.join(other_audio_path, filename)
-                if not os.path.isfile(source_file):
+                try:
+                    safe_filename = sanitize_filename(filename)
+                    source_file = safe_path_join(other_audio_path, safe_filename)
+
+                    if not os.path.exists(source_file):
+                        continue
+
+                    new_filename = f"bc_other_{safe_filename}"
+                    dest_file = os.path.join(dest_paths['type0_negative_examples'], 'audio', new_filename)
+                    shutil.copy2(source_file, dest_file)
+
+                    type0_meta.append({
+                        'filename': new_filename,
+                        'class_name': 'unknown',
+                        'source_dataset': 'BirdCLEF_2025_other'
+                    })
+                except (ValueError, OSError) as e:
+                    tqdm.write(f"  -> Ошибка обработки {filename}: {e}")
                     continue
-
-                new_filename = f"bc_other_{filename}"
-                shutil.copy2(source_file, os.path.join(dest_paths['type0_negative_examples'], 'audio', new_filename))
-
-                type0_meta.append({
-                    'filename': new_filename,
-                    'class_name': 'unknown',
-                    'source_dataset': 'BirdCLEF_2025_other'
-                })
 
     # ============================================================================
     # ФИНАЛИЗАЦИЯ И ВЕРИФИКАЦИЯ
@@ -240,7 +283,7 @@ def process_birdclef(source_root, dest_paths, taxonomy_manager, config=None):
         verify_step(dest_paths['type0_negative_examples'], check_audio=False)
 
     if type1_meta:
-        pd.DataFrame(type1_meta).to_csv(os.path.join(dest_paths['type1_unlabeled'], 'metadata.csv'), index=False)
+        update_metadata(dest_paths['type1_unlabeled'], type1_meta, mode='append')
         verify_step(dest_paths['type1_unlabeled'], check_audio=False)
 
     if type3_meta:

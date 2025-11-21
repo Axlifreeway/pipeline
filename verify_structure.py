@@ -44,7 +44,8 @@ def check_path(path, path_type="file", required=True):
         try:
             files = list(Path(path).rglob('*.*'))
             message += f" {Colors.BLUE}({len(files)} files){Colors.END}"
-        except:
+        except (PermissionError, OSError) as e:
+            # Игнорируем ошибки доступа, но не системные ошибки
             pass
 
     return exists, message

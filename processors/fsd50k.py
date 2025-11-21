@@ -3,7 +3,7 @@ import shutil
 import pandas as pd
 from tqdm import tqdm
 
-from .utils import update_metadata, verify_step
+from .utils import update_metadata, verify_step, safe_path_join, sanitize_filename
 
 def process_fsd50k(source_root, dest_paths, taxonomy_manager, config=None):
     """
@@ -43,54 +43,61 @@ def process_fsd50k(source_root, dest_paths, taxonomy_manager, config=None):
             print(f"  -> Предупреждение: Не найдены файлы для FSD50K {split} set. Пропускаю.")
             continue
 
-        df = pd.read_csv(metadata_path)
+        df = pd.read_csv(metadata_path, encoding='utf-8')
 
         # В тестовом режиме берем только часть
         if config.TEST_MODE:
             limit = config.TEST_LIMITS.get(f'fsd50k_{split}', 200)
             print(f"  -> ТЕСТОВЫЙ РЕЖИМ: Обрабатываем {limit} из {len(df)} файлов")
             df = df.head(limit)
-        
+
         for _, row in tqdm(df.iterrows(), total=len(df), desc=f"Обработка {split} set"):
-            original_fname = row['fname']
-            labels = set(row['labels'].split(','))
-            
-            source_file = os.path.join(audio_path, f"{original_fname}.wav")
-            if not os.path.exists(source_file):
+            try:
+                original_fname = sanitize_filename(str(row['fname']) + '.wav')
+                labels = set(str(row['labels']).split(','))
+
+                source_file = safe_path_join(audio_path, original_fname)
+                if not os.path.exists(source_file):
+                    continue
+
+                # Определяем, относится ли запись к птицам
+                is_bird = any(bird_label in labels for bird_label in target_bird_labels)
+
+                # Безопасное имя без расширения
+                fname_no_ext = os.path.splitext(original_fname)[0]
+                new_filename = f"fsd_{split}_{fname_no_ext}.wav"
+
+                if is_bird:
+                    # Это категория 2
+                    dest_folder = os.path.join(dest_paths['type2_weak_generic'], 'audio')
+
+                    # Добавляем в таксономию, если есть новые общие классы
+                    for label in labels:
+                        if "Bird" in label:
+                            taxonomy_manager.get_or_create_label(sci_name=label, com_name=label)
+
+                    type2_meta.append({
+                        'filename': new_filename,
+                        'original_fname': fname_no_ext,
+                        'labels': row['labels'],
+                        'source_dataset': f'FSD50K_{split}'
+                    })
+                else:
+                    # Это категория 0
+                    dest_folder = os.path.join(dest_paths['type0_negative_examples'], 'audio')
+                    type0_meta.append({
+                        'filename': new_filename,
+                        'original_fname': fname_no_ext,
+                        'labels': row['labels'],
+                        'source_dataset': f'FSD50K_{split}'
+                    })
+
+                # Копируем файл
+                dest_file = os.path.join(dest_folder, new_filename)
+                shutil.copy2(source_file, dest_file)
+            except (ValueError, OSError) as e:
+                tqdm.write(f"  -> Ошибка обработки {row.get('fname', 'unknown')}: {e}")
                 continue
-
-            # Определяем, относится ли запись к птицам
-            is_bird = any(bird_label in labels for bird_label in target_bird_labels)
-
-            if is_bird:
-                # Это категория 2
-                dest_folder = os.path.join(dest_paths['type2_weak_generic'], 'audio')
-                new_filename = f"fsd_{split}_{original_fname}.wav"
-                
-                # Добавляем в таксономию, если есть новые общие классы
-                for label in labels:
-                    if "Bird" in label:
-                        taxonomy_manager.get_or_create_label(sci_name=label, com_name=label)
-                
-                type2_meta.append({
-                    'filename': new_filename,
-                    'original_fname': original_fname,
-                    'labels': row['labels'],
-                    'source_dataset': f'FSD50K_{split}'
-                })
-            else:
-                # Это категория 0
-                dest_folder = os.path.join(dest_paths['type0_negative_examples'], 'audio')
-                new_filename = f"fsd_{split}_{original_fname}.wav"
-                type0_meta.append({
-                    'filename': new_filename,
-                    'original_fname': original_fname,
-                    'labels': row['labels'],
-                    'source_dataset': f'FSD50K_{split}'
-                })
-            
-            # Копируем файл
-            shutil.copy2(source_file, os.path.join(dest_folder, new_filename))
 
     # --- Финализация и верификация ---
     print("\n--- Сохранение метаданных и верификация для FSD50K ---")
